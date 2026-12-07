@@ -59,7 +59,8 @@ The dev server already serves the Apple at http://localhost:8765/.
 
 `/run/baseball`, `/brun/debt` and `/open/jobpost` open the Apple already on
 and zoomed in, skip the boot, and type the command. Any case works
-(`/BRUN/Debt`), and a hyphen stands for a space (`/brun/zork-iii`). `RUN`
+(`/BRUN/Debt`), and a hyphen or a plus stands for a space (`/brun/zork-iii`,
+`/brun/zork+III`). `RUN`
 and `BRUN` find the file either way. A name that isn't on the disk gets DOS's
 `FILE NOT FOUND`. Have Apache serve the Apple page at those addresses, with
 these lines in **both** of the site's `<VirtualHost>` blocks, the one for
@@ -67,8 +68,8 @@ port 80 and the one for port 443:
 
 ```apache
 RewriteEngine On
-RewriteRule "^/(run|brun|open)/[A-Za-z0-9 .-]{1,30}/?$" /menu/apple-IIe.html [NC,L]
-RewriteRule "^/menu-uat/(run|brun|open)/[A-Za-z0-9 .-]{1,30}/?$" /menu-uat/apple-IIe.html [NC,L]
+RewriteRule "^/(run|brun|open)/[A-Za-z0-9 .+-]{1,30}/?$" /menu/apple-IIe.html [NC,L]
+RewriteRule "^/menu-uat/(run|brun|open)/[A-Za-z0-9 .+-]{1,30}/?$" /menu-uat/apple-IIe.html [NC,L]
 ```
 
 Browsers use https, and certbot keeps the port 443 site in a file of its own

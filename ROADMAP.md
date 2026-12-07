@@ -61,8 +61,8 @@ dithered into green dots, and "also in the box" counts. What's left:
 - [ ] Decide: show the key line at the bottom (period programs did), and show
       dollar values and the collection's total (already public on the web
       page)?
-- [ ] Phones: no arrow keys on a phone keyboard (type a number instead), and
-      no picture at 40 columns, where the card's text fills the screen.
+- [ ] Phones: arrow keys come from the strip of extra keys (or type a
+      number instead), and no picture at 40 columns, where the card's text fills the screen.
 - [ ] A way to the web page, which `RUN BASEBALL` used to open.
 - [ ] Data errors, in the baseball-cards repository:
   - The two "Art Houtteman" records point at different scans, and
@@ -86,8 +86,8 @@ mutes, Q quits. What's left:
 
 - [ ] Decide whether to keep the bounce counter, which Barzy's web page
       doesn't have.
-- [ ] Phones: no arrow keys, so typing `+` and `-` changes the level. Not
-      tried on a real phone.
+- [ ] Phones: the strip of extra keys has the arrows, and typing `+` and
+      `-` changes the level too. Not tried on a real phone.
 - [ ] A way to the web page, which `BRUN BARZY` used to open.
 - [ ] Sound and picture can't be closer than the browser lets them: the
       sound starts on the frame the edge lights, but the browser's own audio
@@ -162,8 +162,14 @@ DUNGEONEER.com is its own site, so on the Apple it stays a link plus doors:
 
 ## Phone mode
 
-- [ ] There is no Ctrl key on a phone keyboard, so a long listing can't be
-      stopped there. Perhaps a long press on the screen.
+- [x] The keys a phone keyboard lacks: a strip along the bottom of the
+      screen with `ESC`, `CTRL-C` and the four arrows. Each presses a real
+      key on the page, so a program's highlight bar, a listing that needs
+      breaking and a real //e all take them; holding an arrow repeats it;
+      the ones nothing is listening for are dimmed. Tried only in an
+      emulated phone viewport, not on a phone or an iPad.
+- [ ] Every program that takes arrow keys should still take something typed
+      (a line's number, `N` and `P`, `+` and `-`), as they all do now.
 - [ ] Check on real devices: iPhone Safari, Android Chrome with Gboard (which
       composes whole words before sending them), an iPad with and without a
       keyboard attached. This includes typing into the //e, and going on with
@@ -278,9 +284,9 @@ reach the BBS and the other "places you connect to".
 - [ ] A phone book of numbers in a data file. Each number is a BBS or service.
       Nobody gives you the numbers: they turn up in files on the disk, in the
       job post, on a BBS.
-- [x] `RUN DEMONDIAL`: sweeps 555-0100 to 555-0199 and logs what answers;
-      carriers and faxes go into `DEMONDIAL LOG`, a file that appears in
-      `CATALOG` (kept in the browser). What's out there so far, in
+- [x] `RUN DEMONDIAL`: sweeps 555-0100 to 555-0199 and logs what answers
+      in `DEMONDIAL LOG`, a file that appears in `CATALOG` (kept in the
+      browser). Now part of `RUN DIALUP`. What's out there so far, in
       `assets/phone-book.json`: Hellhound Software's BBS (555-0127, 1200
       baud: a game company, Dungeoneer in development, leave the sysop a
       message), a line of modem noise (555-0139), daemous (555-0147),
@@ -317,9 +323,16 @@ dialogue stays in the film.
 
 - [x] The modem (`PR#2`: dial, go online, `+++`, `ATO`, `ATH`, `ATDL`) and
       `RUN DEMONDIAL`.
-- [x] `RUN DIALUP`: a dialing directory of what `DEMONDIAL LOG` found. Arrow
-      keys and RETURN, or type any number; back at the directory when the
-      line drops.
+- [x] `RUN DIALUP`: a dialing directory with the demon dialer built in. It
+      starts with a few numbers (`"dialup": true` in the phone book:
+      Protovision, Dungeoneer, the weather, a fax, a busy line) and lists
+      everything that answers, not only computers. Every line is numbered:
+      type its number to call it (a phone or tablet has no arrow keys), with
+      `N` and `P` to page; or arrow keys and RETURN, or type any phone
+      number. `D` demon dials on from where it left off and stops
+      at the next computer; back at the directory when the line drops, with
+      the system now listed by name. `RUN DEMONDIAL` is the same program,
+      already dialing. `tests/play_dialup.js` runs it with no browser.
 - [x] Fair ways in: every logon takes `guest` (a smaller area that hints at
       the rest), `help` (says what the accounts are) and `admin` (asks for
       the password, which opens everything). Three wrong answers and the line
@@ -513,8 +526,9 @@ Decided against, so nobody has to research these again:
       Phosphor (near-black with a green glow, like the rest of the site), and
       Sage (muted green). The CSS for each is in the proposals'
       `mockup-scripts/backdrops.json`.
-- [ ] Sounds: the power-on beep, drive whir and clunk while the IN USE light is
-      on, the bell (Ctrl-G) on errors, key clicks.
+- [ ] Sounds: the power-on beep, the bell (Ctrl-G) on errors, key clicks.
+      Done: the drive whirs and its head ticks while the IN USE light is on,
+      and knocks against track 0 at power on.
 - [ ] Boot in 40 columns and switch to 80 with `PR#3`.
 - [ ] Ctrl-Reset.
 - [ ] More files to find on the disk, and files that only appear after you've
@@ -534,7 +548,8 @@ baseball browser and Barzy need the first three):
       `picture()` for dithered photos, `screen(rows)` for a dot buffer drawn
       every frame over the top rows (mixed mode), `bitmap()` for sprites.
 - [ ] Sound with Web Audio: started (`machine.sound`, playing samples, used
-      by Barzy). Still to come: the modem's tones and the drive.
+      by Barzy), and the Disk II made on the spot. Still to come: the modem's
+      tones.
 - [ ] One input function that every source (physical keys, on-screen keys,
       phone field) feeds into.
 - [ ] One output queue with a speed setting (normal, 300 baud, 1200 baud) and

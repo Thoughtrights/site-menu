@@ -22,7 +22,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'html')
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 # Links straight to a program, in any case: as LINK_PATH in apple-IIe.js
 # and the RewriteRule in INSTALLATION.md.
-LINK_PATH = re.compile(r'/(?:run|brun|open)/[A-Za-z0-9 .-]{1,30}/?', re.IGNORECASE)
+LINK_PATH = re.compile(r'/(?:run|brun|open)/[A-Za-z0-9 .+-]{1,30}/?', re.IGNORECASE)
 PROJECTS = {  # web directory: where its files are on GitHub
     'baseball-cards': 'https://raw.githubusercontent.com/Thoughtrights/baseball-cards/main/',
     'barzy': 'https://raw.githubusercontent.com/Thoughtrights/barzy/main/',

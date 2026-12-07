@@ -1091,6 +1091,45 @@ body.screen-on .phone-screen {
   height: 0.8em;
   margin: 0.1em;
 }
+.phone-keys {
+  /* The keys a phone's keyboard lacks, along the bottom of the screen:
+   * keycaps like the IIe's own, dark with white legends. */
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  background: rgba(0, 0, 0, 0.35);
+}
+.phone-keys button {
+  flex: 1 1 0;
+  max-width: 84px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: linear-gradient(#5d5b53, #403e38);
+  box-shadow: 0 2px 0 #1b1a17, inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  color: #f1eee2;
+  font: 600 12px/1 system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.04em;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.phone-keys button:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #1b1a17;
+}
+.phone-keys button[aria-disabled="true"] {
+  opacity: 0.35;
+}
 .phone-keyboard {
   /* invisible, but focusable so the phone keyboard comes up */
   position: fixed;

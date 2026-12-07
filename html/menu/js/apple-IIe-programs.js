@@ -1681,7 +1681,7 @@ PROGRAMS.debt = (machine, url) => {
 
 
 /* The telephone: what answers at each number (assets/phone-book.json) and
- * how a call sounds. Shared by the modem (PR#2) and RUN DEMONDIAL. */
+ * how a call sounds. Shared by the modem (PR#2) and RUN DIALUP. */
 const PHONE_BOOK = 'assets/phone-book.json';
 const TOUCH_TONES = { // row and column frequencies of each key
     1: [697, 1209], 2: [697, 1336], 3: [697, 1477],
@@ -2224,43 +2224,203 @@ PROGRAMS.modem = (machine) => {
 };
 
 
-/* RUN DIALUP: a terminal program's dialing directory. It lists the numbers
- * DEMONDIAL LOG found; the arrow keys move a bar down them and RETURN
- * calls the one it's on, or type any number to try that. Once a computer
- * answers, what you type goes to it; when it hangs up (or after +++),
- * you're back at the directory. Q quits. */
-PROGRAMS.dialup = (machine) => {
+/* RUN DIALUP: a terminal program's dialing directory, with a demon dialer
+ * built in. The directory lists every number known to answer, and how:
+ * the ones it comes with ("dialup": true in the phone book) and whatever
+ * has been dialed since. Each line is numbered: type its number to call
+ * it, which is all a phone or tablet needs. With a keyboard the arrow
+ * keys also move a bar down the list and RETURN calls the one it's on. N
+ * and P page through a long list. Or type any phone number to try that. D
+ * sets the demon
+ * dialer going from where it left off in the 555-01xx block; it stops at
+ * the next computer, at RETURN, or at the end. Once a computer answers,
+ * what you type goes to it; when it hangs up (or after +++), you're back
+ * at the directory, which now shows that system's name. Q quits.
+ *
+ * What has been dialed is kept in a file on the disk, DEMONDIAL LOG,
+ * which appears in CATALOG. Only its numbers are read back: what answers
+ * at each is asked of the phone book again. RUN DEMONDIAL is this program
+ * with the demon dialer already going. */
+PROGRAMS.dialup = (machine, mode) => {
+    const FIRST = 100;      // the demon dialer's block: 555-0100 to 555-0199
+    const LAST = 199;
+    const LOG = 'DEMONDIAL LOG';
+    const known = new Map(); // number dialed -> whether its system has been called
     let book = null;
-    let entries = [];       // { number, what } from the log
+    let through = FIRST - 1; // the demon dialer has got this far
+    let entries = [];       // { number, what }, in order
     let cursor = 0;
     let note = ' ';         // what happened last, under the list
     let online = null;      // { system } while connected
+    let sweep = null;       // a token while the demon dialer runs
 
     const width = () => machine.columns();
+    const block = (n) => '555-0' + n;
+    // Lines of the list that fit: the rest is headings, the note and help.
+    const room = () => machine.rows() - (width() >= 80 ? 8 : 9);
 
-    function readLog() {
-	entries = [];
-	for (const text of machine.readFile('DEMONDIAL LOG') || []) {
-	    const found = /^(\d{3}-\d{4})\s+(.*)$/.exec(text.trim());
-	    if (found && !/^TO\b/.test(found[2])) { // not the "555-0100 TO 555-0199" heading
-		entries.push({ number: found[1], what: found[2] });
+    function move(step) {
+	// The bar, moved without going off either end.
+	cursor = Math.max(0, Math.min(entries.length - 1, cursor + step));
+    }
+
+    function label(number) {
+	// How a number answers, and whose it is once that's known; null
+	// for one that just rings.
+	const there = whatAnswers(book, number);
+	const kind = { busy: 'BUSY', voice: 'VOICE', fax: 'FAX' }[there.answers]
+	      || (there.answers === 'computer' ? 'CARRIER ' + (there.baud || 300) : null);
+	const name = there.dialup || known.get(number)
+	      ? there.name || (there.system || '').toUpperCase() : '';
+	return kind && name ? kind + '  ' + name : kind;
+    }
+
+    function refresh(pick) {
+	// The list again, with the bar on a number or left where it was.
+	const here = pick || (entries[cursor] || {}).number;
+	const numbers = new Set(known.keys());
+	for (const number of Object.keys(book)) {
+	    if (book[number].dialup) {
+		numbers.add(number);
 	    }
 	}
-	cursor = Math.min(cursor, Math.max(0, entries.length - 1));
+	for (let n = FIRST; n <= through; n++) {
+	    numbers.add(block(n));
+	}
+	entries = [...numbers].sort()
+	    .map((number) => ({ number, what: label(number) }))
+	    .filter((entry) => entry.what);
+	const found = entries.findIndex((entry) => entry.number === here);
+	cursor = found >= 0 ? found : Math.min(cursor, Math.max(0, entries.length - 1));
+    }
+
+    function readLog() {
+	let old = false;    // a log from when RUN DEMONDIAL only swept
+	let furthest = FIRST - 1;
+	for (const text of machine.readFile(LOG) || []) {
+	    const line = text.trim();
+	    const dialed = /^DIALED 555-0\d{3} TO 555-0(\d{3})$/.exec(line);
+	    const found = /^(\d{3}-\d{4})\s+(\S.*)$/.exec(line);
+	    if (dialed) {
+		through = Math.max(FIRST - 1, Math.min(LAST, Number(dialed[1])));
+	    } else if (found && /^TO\b/.test(found[2])) {
+		old = true; // its heading: 555-0100 TO 555-0199
+	    } else if (found) {
+		known.set(found[1], /^CARRIER \d+\s+\S/.test(found[2]));
+		const n = /^555-0(1\d\d)$/.exec(found[1]);
+		furthest = Math.max(furthest, n ? Number(n[1]) : 0);
+	    }
+	}
+	if (old) {
+	    through = furthest; // it got at least as far as its last find
+	}
+    }
+
+    function keep() {
+	machine.saveFile(LOG, [
+	    LOG,
+	    through >= FIRST ? 'DIALED ' + block(FIRST) + ' TO ' + block(through) : 'NOTHING DEMON DIALED YET',
+	    ' ', ...entries.map((entry) => entry.number + '  ' + entry.what), ' ']);
     }
 
     function directory(instant = false) {
-	machine.setPrompt('NUMBER, OR RETURN TO DIAL? ');
+	machine.setPrompt(sweep ? 'RETURN TO STOP ' : 'NUMBER, OR RETURN TO DIAL? ');
+	const more = through < LAST && 'D DEMON DIAL';
+	const paged = entries.length > room() && (width() >= 80 ? 'N P PAGE' : 'N NEXT  P BACK');
+	const lines = entries.length > 1 ? '1-' + entries.length : '1';
+	// No arrow keys on a phone or tablet: every line has a number to type.
+	const help = sweep ? ['DEMON DIALING ' + block(FIRST) + ' TO ' + block(LAST)]
+	      : !entries.length ? [['TYPE A PHONE NUMBER', more, 'Q QUIT'].filter(Boolean).join('  ')]
+	      : width() >= 80 ? [['TYPE ' + lines + ' OR A PHONE NUMBER', 'ARROWS PICK', paged, more, 'Q QUIT']
+				 .filter(Boolean).join('   ')]
+	      : ['TYPE ' + lines + ' TO DIAL, OR A PHONE NUMBER', [paged, more, 'Q QUIT'].filter(Boolean).join('  ')];
+	// The bar stays in sight: the list scrolls under it.
+	const top = Math.max(0, Math.min(cursor - Math.floor(room() / 2), entries.length - room()));
 	const rows = entries.length
-	      ? entries.map((entry, i) => {
-		  const row = '  ' + String(i + 1).padStart(2) + '  ' + entry.number + '  ' + entry.what;
-		  return i === cursor ? machine.inverse(row.padEnd(width())) : row;
+	      ? entries.slice(top, top + room()).map((entry, i) => {
+		  const row = String(top + i + 1).padStart(2) + ' ' + entry.number + '  ' + entry.what;
+		  return top + i === cursor ? machine.inverse(row.padEnd(width())) : row;
 	      })
-	      : ['  NO NUMBERS IN THE LOG YET.'];
-	const screen = ['DIALUP', '='.repeat(width()), ' ', ...rows, ' ', note, ' ',
-			entries.length ? 'ARROWS PICK  RETURN DIALS  OR TYPE A NUMBER  Q QUITS'
-			: 'TYPE A NUMBER  Q QUITS'];
+	      : ['  NO NUMBERS YET.'];
+	const count = entries.length > room()
+	      ? (top + 1) + '-' + (top + rows.length) + ' OF ' + entries.length
+	      : entries.length ? entries.length + ' NUMBERS' : '';
+	const screen = ['DIALUP' + count.padStart(width() - 6), '='.repeat(width()), ' ',
+			...rows, ' ', note, ' ', ...help];
 	return instant ? machine.redraw(screen) : machine.show(screen);
+    }
+
+    async function listen(there) {
+	// The demon dialer's short listen: enough to tell what answered.
+	const sound = machine.sound;
+	const quiet = 0.05;
+	const tone = async (name, seconds, gap) => {
+	    await sound.tone(LINE_TONES[name], seconds, quiet);
+	    await sound.pause(gap);
+	};
+	if (there.answers === 'busy') {
+	    await tone('busy', 0.25, 0.25);
+	    await tone('busy', 0.25, 0);
+	    return;
+	}
+	await tone('ring', 0.5, 0.3);
+	if (there.answers === 'fax') {
+	    await tone('fax', 0.4, 0);
+	} else if (there.answers === 'computer') {
+	    await tone('answer', 0.7, 0);
+	}
+    }
+
+    async function demon() {
+	/* Dials on from where it left off. It runs on its own, so the
+	 * keyboard still works: RETURN stops it. A number it was part way
+	 * through when stopped is dialed again next time. */
+	const mine = sweep = {};
+	const going = () => sweep === mine && machine.running();
+	note = ' ';
+	while (going() && through < LAST) {
+	    const number = block(through + 1);
+	    const there = whatAnswers(book, number);
+	    const fresh = !entries.some((entry) => entry.number === number);
+	    if (fresh) {
+		note = number + '  DIALING';
+		directory(true);
+		await machine.sound.tone(LINE_TONES.dial, 0.15, 0.05);
+		await touchTones(machine, number, 0.05, 0.03);
+		await listen(there);
+		if (!going()) {
+		    return;
+		}
+	    }
+	    through += 1;
+	    refresh(label(number) ? number : null);
+	    keep();
+	    note = number + '  ' + (label(number) || 'NO ANSWER');
+	    if (fresh && there.answers === 'computer') {
+		note = number + '  ' + label(number) + '. RETURN CALLS IT.';
+		break;
+	    }
+	}
+	if (going()) {
+	    sweep = null;
+	    if (through >= LAST) {
+		note = 'DIALED ALL OF ' + block(FIRST) + ' TO ' + block(LAST) + '.';
+	    }
+	    directory(true);
+	}
+    }
+
+    function startDemon() {
+	if (through >= LAST) {
+	    note = 'DIALED ALL OF ' + block(FIRST) + ' TO ' + block(LAST) + '.';
+	    return directory();
+	}
+	demon().catch((error) => {
+	    console.log(error);
+	    sweep = null;
+	    note = 'I/O ERROR';
+	    directory(true);
+	});
     }
 
     function hangUp(lines) {
@@ -2285,10 +2445,13 @@ PROGRAMS.dialup = (machine) => {
     }
 
     async function dial(number) {
-	book = book || await loadPhoneBook(machine);
 	machine.setPrompt('');
 	await machine.show(['DIALUP', '='.repeat(width()), ' ', 'DIALING ' + number + '...', ' ']);
 	const result = await machine.wait(placeCall(machine, book, number));
+	// Whatever answered goes in the directory, a system under its name.
+	known.set(number, known.get(number) || Boolean(result.system));
+	refresh(number);
+	keep();
 	if (!result.system) {
 	    note = number + '  ' + result.lines.join(' ');
 	    return directory();
@@ -2299,17 +2462,29 @@ PROGRAMS.dialup = (machine) => {
     }
 
     return {
-	start() {
+	async start() {
+	    book = await loadPhoneBook(machine);
 	    readLog();
-	    return directory();
+	    refresh();
+	    // The bar starts on a computer, so RETURN alone reaches one.
+	    cursor = Math.max(0, entries.findIndex((entry) => entry.what.startsWith('CARRIER')));
+	    if (mode !== 'demon') {
+		return directory();
+	    }
+	    await directory();
+	    startDemon();
 	},
 	key(name) {
-	    // The arrows move the bar, but not while connected.
-	    if (online || !entries.length) {
+	    // The arrows move the bar, but not while connected or sweeping.
+	    if (online || sweep || !entries.length) {
 		return;
 	    }
-	    const step = name === 'ArrowDown' || name === 'ArrowRight' || name === 'PageDown' ? 1 : -1;
-	    cursor = (cursor + step + entries.length) % entries.length;
+	    if (name.startsWith('Page')) {
+		move(name === 'PageDown' ? room() : -room());
+	    } else {
+		const step = name === 'ArrowDown' || name === 'ArrowRight' ? 1 : -1;
+		cursor = (cursor + step + entries.length) % entries.length;
+	    }
 	    return directory(true);
 	},
 	input(text) {
@@ -2319,13 +2494,36 @@ PROGRAMS.dialup = (machine) => {
 		}
 		return show(online.system.input(text));
 	    }
-	    const typed = text.trim();
-	    if (typed.toUpperCase() === 'Q') {
+	    if (sweep) {
+		sweep = null;
+		note = 'STOPPED AT ' + block(through + 1) + '.';
+		return directory();
+	    }
+	    const typed = text.trim().toUpperCase();
+	    if (typed === 'Q') {
 		machine.exit();
 		return machine.print([' ']);
 	    }
+	    if (typed === 'D') {
+		return startDemon();
+	    }
 	    if (typed === '') {
 		return entries.length ? dial(entries[cursor].number) : directory();
+	    }
+	    if (typed === 'N' || typed === 'P') {
+		move(typed === 'N' ? room() : -room());
+		note = ' ';
+		return directory();
+	    }
+	    if (/^\d{1,2}$/.test(typed)) {
+		// A line of the list, by the number beside it.
+		const entry = entries[Number(typed) - 1];
+		if (!entry) {
+		    note = '?NO LINE ' + typed;
+		    return directory();
+		}
+		cursor = Number(typed) - 1;
+		return dial(entry.number);
 	    }
 	    const number = phoneNumber(typed);
 	    if (!number) {
@@ -2337,103 +2535,7 @@ PROGRAMS.dialup = (machine) => {
     };
 };
 
-
-/* RUN DEMONDIAL: dial every number in the 555-01xx block in turn and log
- * which ones answer, and how. What answers with a carrier or a fax tone
- * goes in a file on the disk, DEMONDIAL LOG, which appears in CATALOG.
- * Ctrl-C stops it; what it found so far is kept. */
-PROGRAMS.demondial = (machine) => {
-    const FIRST = 100;
-    const LAST = 199;
-    const log = [];
-    const found = [];
-    const sound = machine.sound;
-    const quiet = 0.05;
-
-    function show(current) {
-	machine.redraw([...log, current].slice(-(machine.rows() - 1)));
-    }
-
-    function keep() {
-	// The log file, rewritten as each find comes in.
-	machine.saveFile('DEMONDIAL LOG', [
-	    'DEMONDIAL LOG', '555-0' + FIRST + ' TO 555-0' + LAST, ' ', ...found, ' ']);
-    }
-
-    async function listen(there) {
-	// A short listen: enough to tell what answered.
-	switch (there.answers) {
-	case 'busy':
-	    await sound.tone(LINE_TONES.busy, 0.25, quiet);
-	    await sound.pause(0.25);
-	    await sound.tone(LINE_TONES.busy, 0.25, quiet);
-	    return 'BUSY';
-	case 'voice':
-	    await sound.tone(LINE_TONES.ring, 0.5, quiet);
-	    await sound.pause(0.3);
-	    return 'VOICE';
-	case 'fax':
-	    await sound.tone(LINE_TONES.ring, 0.5, quiet);
-	    await sound.pause(0.3);
-	    await sound.tone(LINE_TONES.fax, 0.4, quiet);
-	    return 'FAX';
-	case 'computer':
-	    await sound.tone(LINE_TONES.ring, 0.5, quiet);
-	    await sound.pause(0.3);
-	    await sound.tone(LINE_TONES.answer, 0.7, quiet);
-	    return 'CARRIER ' + (there.baud || 300) + '  *****';
-	default:
-	    await sound.tone(LINE_TONES.ring, 0.5, quiet);
-	    await sound.pause(0.3);
-	    return 'NO ANSWER';
-	}
-    }
-
-    async function sweep(book) {
-	for (let n = FIRST; n <= LAST; n++) {
-	    if (!machine.running()) {
-		return;
-	    }
-	    const number = '555-0' + n;
-	    show(number + '  DIALING');
-	    await sound.tone(LINE_TONES.dial, 0.15, quiet);
-	    await touchTones(machine, number, 0.05, 0.03);
-	    const there = whatAnswers(book, number);
-	    const result = await listen(there);
-	    log.push(number + '  ' + result);
-	    if (there.answers === 'computer' || there.answers === 'fax') {
-		found.push(number + '  ' + result.replace(/\s+\*+$/, ''));
-		keep();
-	    }
-	}
-	if (!machine.running()) {
-	    return;
-	}
-	// The last of the log, then what answered, then DOS's prompt.
-	const summary = [' ', (LAST - FIRST + 1) + ' NUMBERS DIALED',
-			 ...(found.length ? found : ['NOTHING ANSWERED']), ' '];
-	machine.exit();
-	machine.redraw([...log, ...summary].slice(-(machine.rows() - 1)));
-    }
-
-    return {
-	start() {
-	    machine.setPrompt('');
-	    log.push('DEMONDIAL  555-0' + FIRST + ' TO 555-0' + LAST, ' ');
-	    return loadPhoneBook(machine).then((book) => {
-		// Runs on its own; Ctrl-C stops it.
-		sweep(book).catch((error) => {
-		    console.log(error);
-		    machine.exit();
-		    machine.print([' ', 'I/O ERROR', ' ']);
-		});
-	    });
-	},
-	input() {
-	    // Typing while it dials does nothing.
-	},
-    };
-};
+PROGRAMS.demondial = (machine) => PROGRAMS.dialup(machine, 'demon');
 
 
 /* A program that runs on a server, such as the thoughtrights.com proxy.

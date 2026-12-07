@@ -152,6 +152,7 @@ const keys = [
 ];
 let keysContainer, keyTemplate, powerSwitch, powerLight;
 let phoneScreen, phoneKeyboard, phoneInput, terminalHome;
+let phoneKeys = null;   // the strip of keys a phone's keyboard lacks
 let bootedOnce = false;
 
 
@@ -263,13 +264,14 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 /* Links straight to a program: /run/baseball, /brun/debt, /open/jobpost,
- * in any case, a hyphen for each space (/brun/zork-iii). The server
+ * in any case, a hyphen or a plus for each space (/brun/zork-iii,
+ * /brun/zork+III). The server
  * serves this page at those paths and the address stays as it is
  * (INSTALLATION.md, "Links straight to a program"). The machine comes on
  * without the boot, leans in to the screen and types the command, and DOS
  * answers as if it had been typed: FILE NOT FOUND for a name it doesn't
  * know. Any other address is the desk, as ever. */
-const LINK_PATH = /\/(run|brun|open)\/([A-Za-z0-9 .-]{1,30})\/?$/i;
+const LINK_PATH = /\/(run|brun|open)\/([A-Za-z0-9 .+-]{1,30})\/?$/i;
 const LINK_TYPING_MS = 70;   // a key at a time, so you see what it typed
 
 function linkedCommand(path) {
@@ -283,8 +285,9 @@ function linkedCommand(path) {
 	return null;
     }
     const verb = match[1].toUpperCase();
-    // A hyphen is a space (ZORK-III), unless a name really has one.
-    const tries = [match[2].replace(/-/g, ' '), match[2]].map((name) => normalizeCommand(verb + ' ' + name));
+    // A hyphen or a plus is a space (ZORK-III, ZORK+III), unless a name
+    // really has one.
+    const tries = [match[2].replace(/[-+]/g, ' '), match[2]].map((name) => normalizeCommand(verb + ' ' + name));
     // RUN and BRUN both run the file: a link needn't know which type it is.
     const other = { RUN: 'BRUN', BRUN: 'RUN' }[verb];
     if (other) {
@@ -299,10 +302,6 @@ async function followLink(command) {
     if (!touchMode) {
 	setZoomed(true);
     }
-    // Sound can't start until the visitor taps or presses a key; then it can.
-    const wake = () => audio && audioContext();
-    document.addEventListener('keydown', wake, { once: true });
-    document.addEventListener('pointerdown', wake, { once: true });
     booting = true; // keys wait until the command is typed
     await pause(ZOOM_SECONDS * 1000);
     for (const character of command) {
@@ -355,7 +354,7 @@ function togglePower(quick = false) {
 	    scheduleFlicker();
 	    return;
 	}
-	readFromFloppy(7);
+	readFromFloppy(7, true);
 	animateTerminalPowerOn(4);
 	nukeTerminal();
 	showData(bootPromData()).then(() => {
@@ -485,6 +484,7 @@ function setUpPhone() {
 
     // Tapping the screen brings the phone keyboard back after it was dismissed.
     phoneScreen.addEventListener('click', () => phoneInput.focus());
+    setUpPhoneKeys();
 
     // The text field holds the line being typed; the screen mirrors it.
     // While a real //e runs, each character is a key press on it instead,
@@ -574,6 +574,93 @@ function setUpPhone() {
     document.fonts.load('16px Terminal').then(() => screenMode && layoutPhoneScreen());
 }
 
+/* A phone's keyboard has no arrow keys, ESC or CTRL. A strip of them runs
+ * along the bottom of the screen, above the phone's own keyboard. Each
+ * presses a real key on the page (a keydown, and a keyup when the finger
+ * lifts), so whatever takes keys takes these: a program's highlight bar,
+ * CTRL-C to break a listing or a program, a real //e. Holding an arrow
+ * repeats it. The ones nothing is listening for are dimmed. */
+const PHONE_KEYS = [
+    // label, its name for a screen reader, the key it presses
+    ['ESC', 'Escape', { key: 'Escape', keyCode: 27 }],
+    ['CTRL-C', 'Control C', { key: 'c', keyCode: 67, ctrlKey: true }],
+    ['\u2190', 'Left arrow', { key: 'ArrowLeft', keyCode: 37 }],
+    ['\u2192', 'Right arrow', { key: 'ArrowRight', keyCode: 39 }],
+    ['\u2193', 'Down arrow', { key: 'ArrowDown', keyCode: 40 }],
+    ['\u2191', 'Up arrow', { key: 'ArrowUp', keyCode: 38 }],
+];
+const KEY_REPEAT_DELAY = 450;   // ms held before a key repeats
+const KEY_REPEAT_EVERY = 110;
+
+function pressKey(type, { key, keyCode, ctrlKey = false }) {
+    // keyCode can't be given to a made-up event directly (see forwardKey).
+    const pressed = new KeyboardEvent(type, { key, ctrlKey, bubbles: true, cancelable: true });
+    Object.defineProperty(pressed, 'keyCode', { get: () => keyCode });
+    document.dispatchEvent(pressed);
+}
+
+function setUpPhoneKeys() {
+    phoneKeys = document.createElement('div');
+    phoneKeys.className = 'phone-keys';
+    for (const [label, name, key] of PHONE_KEYS) {
+	const button = document.createElement('button');
+	button.type = 'button';
+	button.tabIndex = -1;
+	button.textContent = label;
+	button.dataset.key = key.key;
+	button.setAttribute('aria-label', name);
+	let held = false;
+	let timer = null;
+	const press = () => {
+	    pressKey('keydown', key);
+	    if (key.ctrlKey && !emulator) {
+		phoneInput.value = ''; // the line being typed went with the BREAK
+	    }
+	    if (key.key.startsWith('Arrow')) {
+		timer = setTimeout(press, timer === null ? KEY_REPEAT_DELAY : KEY_REPEAT_EVERY);
+	    }
+	};
+	const release = () => {
+	    if (held) {
+		held = false;
+		clearTimeout(timer);
+		timer = null;
+		pressKey('keyup', key);
+	    }
+	};
+	button.addEventListener('pointerdown', (event) => {
+	    event.preventDefault();
+	    if (!held && button.getAttribute('aria-disabled') !== 'true') {
+		held = true;
+		press();
+	    }
+	});
+	for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+	    button.addEventListener(type, release);
+	}
+	// A tap mustn't take the focus from the text field (the phone
+	// keyboard would go away), or bring up a menu when held.
+	for (const type of ['touchstart', 'mousedown', 'contextmenu']) {
+	    button.addEventListener(type, (event) => event.preventDefault(), { passive: false });
+	}
+	phoneKeys.appendChild(button);
+    }
+    phoneScreen.appendChild(phoneKeys);
+    updatePhoneKeys();
+}
+
+function updatePhoneKeys() {
+    if (!phoneKeys) {
+	return;
+    }
+    const arrows = Boolean(emulator || (program && program.key));
+    const escape = Boolean(emulator || (program && program.allKeys));
+    for (const button of phoneKeys.children) {
+	const used = button.dataset.key === 'c' || (button.dataset.key === 'Escape' ? escape : arrows);
+	button.setAttribute('aria-disabled', String(!used));
+    }
+}
+
 function enterScreen() {
     screenMode = true;
     phoneInput.value = '';
@@ -628,12 +715,16 @@ function layoutPhoneScreen() {
     phoneScreen.style.width  = viewport.width + 'px';
     phoneScreen.style.height = viewport.height + 'px';
 
+    // The strip of extra keys has the bottom; the screen has the rest.
+    const keys = phoneKeys ? phoneKeys.offsetHeight : 0;
+    phoneScreen.style.paddingBottom = keys + 'px';
+
     columns = viewport.width >= PHONE_80_COLUMN_WIDTH ? 80 : 40;
     const family = columns == 40 ? 'Terminal40' : 'Terminal';
     const width = characterWidth(family);
     const rows = MAX_ROWS + 1;
     const fontSize = Math.min((viewport.width  * 0.92) / (columns * width),
-			      (viewport.height * 0.92) / (rows * PHONE_LINE_HEIGHT));
+			      ((viewport.height - keys) * 0.92) / (rows * PHONE_LINE_HEIGHT));
     phoneScreen.style.setProperty('--terminal-font', family);
     phoneScreen.style.setProperty('--terminal-font-size', fontSize + 'px');
     phoneScreen.style.setProperty('--terminal-line-height', PHONE_LINE_HEIGHT);
@@ -1276,6 +1367,7 @@ function bootDisk(disk, options = {}) {
 	}
 	terminal.after(emulator);
 	document.body.classList.add('emulating');
+	updatePhoneKeys();
 	if (touchMode) {
 	    phoneInput.value = ' ';
 	}
@@ -1307,6 +1399,7 @@ function stopEmulator() {
 	}
 	emulator = null;
 	document.body.classList.remove('emulating');
+	updatePhoneKeys();
 	if (phoneInput) {
 	    phoneInput.value = '';
 	}
@@ -1467,6 +1560,7 @@ function screenRows(text) {
 }
 
 function render() {
+    updatePhoneKeys();
 
     // Drop whole lines off the top until the screen rows fit.
     let rows = lines.reduce((total, text) => total + screenRows(text), 0);
@@ -1695,6 +1789,23 @@ function audioContext() {
     return audio;
 }
 
+/* A browser only lets sound start from inside a tap or a key press, and a
+ * phone holds to that strictly: a dial tone asked for a second after
+ * RETURN is too late. So every tap and key makes sure the sound is going,
+ * ready for whatever plays next. */
+for (const type of ['pointerdown', 'touchend', 'keydown']) {
+    document.addEventListener(type, () => audioContext(), { capture: true, passive: true });
+}
+
+function soundOver(context, seconds, ended) {
+    /* When a tone or noise is over: when it says so, or by the clock. A
+     * program waits on its sounds (a modem dials, rings, then connects),
+     * and must not wait for ever where the browser never let sound start
+     * or has stopped it part way. */
+    const clock = (extra) => new Promise((resolve) => setTimeout(resolve, seconds * 1000 + extra));
+    return context.state === 'running' ? Promise.race([ended(), clock(200)]) : clock(0);
+}
+
 /* The sound button: everything the Apple plays, on or off, remembered in
  * this browser. */
 const SOUND_PREFERENCE = 'apple-IIe-sound';
@@ -1769,7 +1880,7 @@ function playTones(frequencies, seconds, volume) {
     gain.gain.setValueAtTime(level, now + Math.max(0.01, seconds - 0.01));
     gain.gain.linearRampToValueAtTime(0, now + seconds);
     gain.connect(context.master);
-    return Promise.all(frequencies.map((frequency) => new Promise((resolve) => {
+    return soundOver(context, seconds, () => Promise.all(frequencies.map((frequency) => new Promise((resolve) => {
 	const oscillator = context.createOscillator();
 	oscillator.frequency.value = frequency;
 	oscillator.connect(gain);
@@ -1780,7 +1891,7 @@ function playTones(frequencies, seconds, volume) {
 	soundsPlaying.add(oscillator);
 	oscillator.start(now);
 	oscillator.stop(now + seconds);
-    })));
+    }))));
 }
 
 function playNoise(seconds, volume) {
@@ -1800,14 +1911,14 @@ function playNoise(seconds, volume) {
     gain.gain.value = volume;
     source.buffer = buffer;
     source.connect(filter).connect(gain).connect(context.master);
-    return new Promise((resolve) => {
+    return soundOver(context, seconds, () => new Promise((resolve) => {
 	source.onended = () => {
 	    soundsPlaying.delete(source);
 	    resolve();
 	};
 	soundsPlaying.add(source);
 	source.start();
-    });
+    }));
 }
 
 function say(text) {
@@ -1839,12 +1950,150 @@ function stopSounds() {
     }
 }
 
-function readFromFloppy(seconds) {
-    /* light up the floppy "IN USE" led for a quick read */
+/* The Disk II, heard: the motor whirs while the IN USE light is on, the
+ * head ticks as it steps from track to track, and at power on it knocks
+ * against track 0 (the boot ROM backs it out 80 half-tracks to be sure
+ * where it is, whatever track it was left on). Made here, no samples, and
+ * through audio.master so the sound button silences it. */
+const DRIVE_VOLUME = 0.25;
+let drive = null; // while the motor runs: { motor, gain, clicks, stepTimer }
+
+function driveSounds(context) {
+    // Made once per audio context: a second of motor to loop, and a click.
+    if (context.driveSounds) {
+	return context.driveSounds;
+    }
+    const rate = context.sampleRate;
+    // The motor: rumble, a hum, and the rub of the disk in its jacket
+    // rising and falling five times a second (300 rpm). The end is blended
+    // into the start so the loop has no seam.
+    const length = rate;
+    const blend = Math.floor(rate / 20);
+    const raw = new Float32Array(length + blend);
+    let low = 0;
+    for (let i = 0; i < raw.length; i++) {
+	const t = i / rate;
+	low += (Math.random() * 2 - 1 - low) * 0.03;
+	const turn = 0.7 + 0.3 * Math.sin(2 * Math.PI * 5 * t);
+	raw[i] = low * 3 * turn +
+	    0.12 * Math.sin(2 * Math.PI * 60 * t) +
+	    0.06 * Math.sin(2 * Math.PI * 120 * t) +
+	    0.03 * turn * (Math.random() * 2 - 1);
+    }
+    const motor = context.createBuffer(1, length, rate);
+    const samples = motor.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+	samples[i] = i < blend ? raw[i] * (i / blend) + raw[length + i] * (1 - i / blend) : raw[i];
+    }
+    // A step of the head: a sharp tick over a short thunk, gone in 30ms.
+    const click = context.createBuffer(1, Math.floor(rate * 0.03), rate);
+    const tick = click.getChannelData(0);
+    for (let i = 0; i < tick.length; i++) {
+	const t = i / rate;
+	tick[i] = Math.exp(-t * 200) * (0.5 * (Math.random() * 2 - 1) +
+					0.7 * Math.sin(2 * Math.PI * 1400 * t) +
+					0.6 * Math.sin(2 * Math.PI * 280 * t));
+    }
+    context.driveSounds = { motor, click };
+    return context.driveSounds;
+}
+
+function driveClick(when, volume, pitch = 1) {
+    // One step of the head, at `when` on the audio clock.
+    const context = audio;
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    source.buffer = driveSounds(context).click;
+    source.playbackRate.value = pitch * (0.95 + Math.random() * 0.1);
+    gain.gain.value = volume;
+    source.connect(gain).connect(context.master);
+    const clicks = drive.clicks;
+    source.onended = () => clicks.delete(source);
+    clicks.add(source);
+    source.start(when);
+}
+
+function stepHead(delay) {
+    // Now and then the head moves a few tracks, while the motor runs.
+    drive.stepTimer = setTimeout(() => {
+	if (!drive) {
+	    return;
+	}
+	const now = audio.currentTime;
+	const steps = 1 + Math.floor(Math.random() * 4);
+	for (let i = 0; i < steps; i++) {
+	    driveClick(now + i * 0.014, DRIVE_VOLUME * 1.2);
+	}
+	stepHead(150 + Math.random() * 600);
+    }, delay);
+}
+
+function startDrive(recalibrate) {
+    // Not before the first tap or key: a link to a program powers on by
+    // itself, and the sound would wait and play at the first key instead.
+    const activation = navigator.userActivation;
+    if (activation && !activation.hasBeenActive) {
+	return;
+    }
+    const context = audioContext();
+    let settle = 0;
+    if (!drive) {
+	const now = context.currentTime;
+	const motor = context.createBufferSource();
+	const filter = context.createBiquadFilter();
+	const gain = context.createGain();
+	motor.buffer = driveSounds(context).motor;
+	motor.loop = true;
+	filter.type = 'lowpass';
+	filter.frequency.value = 900;
+	gain.gain.setValueAtTime(0, now);
+	gain.gain.linearRampToValueAtTime(DRIVE_VOLUME, now + 0.25); // spinning up
+	motor.connect(filter).connect(gain).connect(context.master);
+	motor.start(now);
+	drive = { motor, gain, clicks: new Set(), stepTimer: null };
+    }
+    if (recalibrate) {
+	// The grind at power on: forty knocks in under a second, the head
+	// banging on its stop for most of them.
+	const start = context.currentTime + 0.15;
+	for (let i = 0; i < 40; i++) {
+	    driveClick(start + i * 0.022 + Math.random() * 0.004, DRIVE_VOLUME * 1.6, 0.75);
+	}
+	settle = 1100;
+    }
+    clearTimeout(drive.stepTimer);
+    stepHead(settle + 150 + Math.random() * 400);
+}
+
+function stopDrive() {
+    if (!drive) {
+	return;
+    }
+    const { motor, gain, clicks, stepTimer } = drive;
+    drive = null;
+    clearTimeout(stepTimer);
+    const now = audio.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(0, now + 0.3); // spinning down
+    motor.stop(now + 0.3);
+    for (const click of clicks) {
+	try {
+	    click.stop(); // ones still to come, if it was switched off mid-grind
+	} catch (error) {
+	    // already played
+	}
+    }
+}
+
+function readFromFloppy(seconds, recalibrate = false) {
+    /* light up the floppy "IN USE" led for a quick read, with the drive's
+     * sound; recalibrate is the knock at power on */
     const onColor  = '#ff4300';
     const led = document.querySelector('.led');
 
     led.style.backgroundColor = onColor;
+    startDrive(recalibrate);
     clearTimeout(floppyTimer); // a second read keeps the light on until it is done too
     floppyTimer = setTimeout(stopFloppy, (seconds * 1000));
 }
@@ -1853,6 +2102,7 @@ function stopFloppy() {
     const offColor = '#e3bf1a';
     clearTimeout(floppyTimer);
     document.querySelector('.led').style.backgroundColor = offColor;
+    stopDrive();
 }
 
 function stopMachine() {
