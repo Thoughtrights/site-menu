@@ -264,13 +264,14 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 /* Links straight to a program: /run/baseball, /brun/debt, /open/jobpost,
- * in any case, a hyphen for each space (/brun/zork-iii). The server
+ * in any case, a hyphen or a plus for each space (/brun/zork-iii,
+ * /brun/zork+III). The server
  * serves this page at those paths and the address stays as it is
  * (INSTALLATION.md, "Links straight to a program"). The machine comes on
  * without the boot, leans in to the screen and types the command, and DOS
  * answers as if it had been typed: FILE NOT FOUND for a name it doesn't
  * know. Any other address is the desk, as ever. */
-const LINK_PATH = /\/(run|brun|open)\/([A-Za-z0-9 .-]{1,30})\/?$/i;
+const LINK_PATH = /\/(run|brun|open)\/([A-Za-z0-9 .+-]{1,30})\/?$/i;
 const LINK_TYPING_MS = 70;   // a key at a time, so you see what it typed
 
 function linkedCommand(path) {
@@ -284,8 +285,9 @@ function linkedCommand(path) {
 	return null;
     }
     const verb = match[1].toUpperCase();
-    // A hyphen is a space (ZORK-III), unless a name really has one.
-    const tries = [match[2].replace(/-/g, ' '), match[2]].map((name) => normalizeCommand(verb + ' ' + name));
+    // A hyphen or a plus is a space (ZORK-III, ZORK+III), unless a name
+    // really has one.
+    const tries = [match[2].replace(/[-+]/g, ' '), match[2]].map((name) => normalizeCommand(verb + ' ' + name));
     // RUN and BRUN both run the file: a link needn't know which type it is.
     const other = { RUN: 'BRUN', BRUN: 'RUN' }[verb];
     if (other) {

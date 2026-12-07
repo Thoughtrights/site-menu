@@ -266,8 +266,8 @@ class LinkTest(unittest.TestCase):
     The same rule is written three times: in the page, the dev server and
     the Apache config in INSTALLATION.md."""
 
-    RULE = '(run|brun|open)/[A-Za-z0-9 .-]{1,30}'  # as Apache has it
-    NAME = re.compile(r'[A-Za-z0-9 .-]{1,30}')
+    RULE = '(run|brun|open)/[A-Za-z0-9 .+-]{1,30}'  # as Apache has it
+    NAME = re.compile(r'[A-Za-z0-9 .+-]{1,30}')
 
     @classmethod
     def setUpClass(cls):
@@ -290,8 +290,8 @@ class LinkTest(unittest.TestCase):
         with open(os.path.join(HERE, '..', 'INSTALLATION.md'), encoding='utf-8') as f:
             install = f.read()
         # The same verbs and names, in each one's own spelling.
-        self.assertTrue(r'\/(run|brun|open)\/([A-Za-z0-9 .-]{1,30})\/?$/i' in read('js', 'apple-IIe.js'))
-        self.assertTrue("r'/(?:run|brun|open)/[A-Za-z0-9 .-]{1,30}/?', re.IGNORECASE" in server)
+        self.assertTrue(r'\/(run|brun|open)\/([A-Za-z0-9 .+-]{1,30})\/?$/i' in read('js', 'apple-IIe.js'))
+        self.assertTrue("r'/(?:run|brun|open)/[A-Za-z0-9 .+-]{1,30}/?', re.IGNORECASE" in server)
         self.assertEqual(install.count(self.RULE + '/?$" '), 2)  # prod and uat
         self.assertEqual(install.count('apple-IIe.html [NC,L]'), 2)
 
@@ -301,9 +301,18 @@ class LinkTest(unittest.TestCase):
             if 'type' in entry and verb in ('RUN', 'BRUN', 'OPEN'):
                 self.assertTrue(self.NAME.fullmatch(rest.replace(' ', '-')), name)
 
+    def test_a_hyphen_or_a_plus_is_a_space(self):
+        # /brun/zork+III and /brun/zork-ii type BRUN ZORK III and BRUN ZORK II.
+        self.assertIn(".replace(/[-+]/g, ' ')", read('js', 'apple-IIe.js'))
+        for name, command in (('zork+III', 'BRUN ZORK III'), ('zork-ii', 'BRUN ZORK II'), ('Zork+I', 'BRUN ZORK I')):
+            self.assertTrue(self.NAME.fullmatch(name), name)
+            self.assertEqual(normalize('BRUN ' + re.sub(r'[-+]', ' ', name)), normalize(command))
+            self.assertIn(normalize(command), self.commands)
+
     def test_dev_server_serves_links_in_any_case(self):
         for path in ('/brun/debt', '/BRUN/Debt', '/Run/Baseball/', '/open/jobpost',
-                     '/brun/zork-iii', '/run/zork%20iii', '/brun/debt?x=1'):
+                     '/brun/zork-iii', '/run/zork%20iii', '/brun/zork+III', '/brun/zork+ii',
+                     '/brun/debt?x=1'):
             self.assertTrue(self.serves_the_apple(path), path)
 
     def test_dev_server_leaves_other_paths_alone(self):
