@@ -157,6 +157,65 @@ class FilesTest(unittest.TestCase):
         self.assertTrue(mode & stat.S_IXUSR)
 
 
+class PhoneKeysTest(unittest.TestCase):
+    """The strip of keys a phone's keyboard lacks (PHONE_KEYS in
+    js/apple-IIe.js)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.code = read('js', 'apple-IIe.js')
+        cls.keys = dict(re.findall(r"\{ key: '(\w+)', keyCode: (\d+)",
+                                   cls.code[cls.code.index('const PHONE_KEYS'):cls.code.index('function pressKey')]))
+
+    def test_the_keys_and_their_codes(self):
+        # The codes the page's own key handler, and apple2js, go by.
+        self.assertEqual(self.keys, {'Escape': '27', 'c': '67', 'ArrowLeft': '37', 'ArrowRight': '39',
+                                     'ArrowDown': '40', 'ArrowUp': '38'})
+
+    def test_only_on_touch_devices(self):
+        # Built by setUpPhone(), which only a phone or tablet runs; styled.
+        self.assertEqual(self.code.count('setUpPhoneKeys()'), 2)  # defined, and called once
+        phone = self.code[self.code.index('function setUpPhone()'):self.code.index('function setUpPhoneKeys')]
+        self.assertIn('setUpPhoneKeys();', phone)
+        self.assertIn('.phone-keys button', read('css', 'apple-IIe.css'))
+
+    def test_programs_with_arrow_keys_take_typing_too(self):
+        # Arrow keys are a convenience: a program with key() also has input().
+        code = read('js', 'apple-IIe-programs.js')
+        for name, body in re.findall(r'^PROGRAMS\.(\w+) = \(machine.*?\) => \{$(.*?)^\};$', code, re.M | re.S):
+            if re.search(r'^\tkey\(', body, re.M):
+                self.assertTrue(re.search(r'^\t(input\(|allKeys: true)', body, re.M), name)
+
+
+class SoundTest(unittest.TestCase):
+    """A program waits on its sounds (a modem dials, rings, connects), and a
+    phone may never let sound start."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.code = read('js', 'apple-IIe.js')
+
+    def test_sounds_end_by_the_clock_too(self):
+        for name in ('playTones', 'playNoise'):
+            body = self.code[self.code.index('function %s(' % name):]
+            body = body[:body.index('\n}\n')]
+            self.assertIn('return soundOver(context, seconds,', body, name)
+
+    def test_the_drive_sounds_while_its_light_is_on(self):
+        # The motor starts with the IN USE light and stops with it, and the
+        # power-on boot knocks the head back to track 0.
+        for name, call in (('readFromFloppy', 'startDrive(recalibrate);'), ('stopFloppy', 'stopDrive();')):
+            body = self.code[self.code.index('function %s(' % name):]
+            self.assertIn(call, body[:body.index('\n}\n')], name)
+        self.assertIn('readFromFloppy(7, true);', self.code)
+        body = self.code[self.code.index('function startDrive('):]
+        self.assertIn('connect(context.master)', body[:body.index('\n}\n')])
+
+    def test_every_tap_and_key_starts_the_sound(self):
+        self.assertRegex(self.code, r"for \(const type of \['pointerdown', 'touchend', 'keydown'\]\) \{\n"
+                                    r"    document\.addEventListener\(type, \(\) => audioContext\(\)")
+
+
 class PhoneBookTest(unittest.TestCase):
     """What answers the modem: assets/phone-book.json and the systems behind
     its numbers."""
@@ -186,6 +245,19 @@ class PhoneBookTest(unittest.TestCase):
         # The logon, the talk and every game, played with no browser.
         result = subprocess.run(['node', os.path.join(HERE, 'play_protovision.js')],
                                 capture_output=True, text=True, timeout=240)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_dialup_starts_with_some_numbers(self):
+        # RUN DIALUP's directory isn't empty: there's a system to call at once.
+        listed = [entry for entry in self.book.values() if entry.get('dialup')]
+        self.assertIn('protovision', [entry.get('system') for entry in listed])
+        self.assertLess(len(listed), len(self.book))  # the demon dialer has work
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_dialup_plays(self):
+        # The directory, the demon dialer, a call and the log, with no browser.
+        result = subprocess.run(['node', os.path.join(HERE, 'play_dialup.js')],
+                                capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
